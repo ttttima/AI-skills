@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_auto">Проверять автоматически</string>
+    <string name="update_auto_sub">Искать новую версию при запуске, раз в день</string>
+    <string name="update_check">Проверить обновления</string>
+    <string name="update_installed">Установлена: %1$s</string>
+    <string name="update_checking">Проверка…</string>
+    <string name="update_none_found">Опубликованных версий пока нет.</string>
+    <string name="update_latest">У вас последняя версия (%1$s).</string>
+    <string name="update_new_version">Новая версия %1$s</string>
+    <string name="update_download_size">Размер загрузки: %1$s</string>
+    <string name="update_now">Обновить</string>
+    <string name="update_downloading">Загрузка %1$s…</string>
+    <string name="update_progress">%1$d%% из %2$s</string>
+    <string name="update_installing">Установка %1$s. Подтвердите на экране Android; приложение закроется, и его заменит новая версия.</string>
+    <string name="update_permission">Android требует разрешения, чтобы приложение %1$s могло устанавливать свои обновления. Включите «Разрешить из этого источника» и вернитесь сюда.</string>
+    <string name="update_allow">Разрешить установку</string>
+    <string name="update_retry">Повторить</string>
+    <string name="update_check_failed">Не удалось проверить обновления. Проверьте подключение к интернету.</string>
+    <string name="update_failed">Не удалось обновить: %1$s</string>
+    <string name="update_install_failed">Не удалось установить: %1$s</string>
+    <string name="update_signature_conflict">Android отклонил обновление: оно подписано другим ключом. Сохраните нужные данные, удалите приложение и установите новую версию.</string>
+    <string name="asset_title">Подготовка приложения</string>
+    <string name="asset_body">Однократная загрузка, около %1$s. Файл останется на телефоне, поэтому обновления будут небольшими.</string>
+    <string name="asset_failed">Загрузка не завершена. Проверьте подключение к интернету и попробуйте снова.</string>
+</resources>

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_auto">Sprawdzaj automatycznie</string>
+    <string name="update_auto_sub">Szukaj nowej wersji przy uruchomieniu, raz dziennie</string>
+    <string name="update_check">Sprawdź aktualizacje</string>
+    <string name="update_installed">Zainstalowana: %1$s</string>
+    <string name="update_checking">Sprawdzanie…</string>
+    <string name="update_none_found">Nie ma jeszcze opublikowanej wersji.</string>
+    <string name="update_latest">Masz najnowszą wersję (%1$s).</string>
+    <string name="update_new_version">Nowa wersja %1$s</string>
+    <string name="update_download_size">Do pobrania: %1$s</string>
+    <string name="update_now">Aktualizuj</string>
+    <string name="update_downloading">Pobieranie %1$s…</string>
+    <string name="update_progress">%1$d%% z %2$s</string>
+    <string name="update_installing">Instalowanie %1$s. Potwierdź na ekranie Androida; aplikacja zamknie się i zastąpi ją nowa wersja.</string>
+    <string name="update_permission">Android wymaga zgody na instalowanie aktualizacji przez aplikację %1$s. Włącz „Zezwalaj z tego źródła” i wróć tutaj.</string>
+    <string name="update_allow">Zezwól na instalację</string>
+    <string name="update_retry">Spróbuj ponownie</string>
+    <string name="update_check_failed">Nie udało się sprawdzić aktualizacji. Sprawdź połączenie z internetem.</string>
+    <string name="update_failed">Aktualizacja nie powiodła się: %1$s</string>
+    <string name="update_install_failed">Instalacja nie powiodła się: %1$s</string>
+    <string name="update_signature_conflict">Android odrzucił aktualizację: jest podpisana innym kluczem niż zainstalowana aplikacja. Zapisz potrzebne dane, odinstaluj aplikację i zainstaluj nową wersję.</string>
+    <string name="asset_title">Przygotowanie aplikacji</string>
+    <string name="asset_body">Jednorazowe pobieranie, ok. %1$s. Plik zostaje w telefonie, więc aktualizacje są małe.</string>
+    <string name="asset_failed">Pobieranie nie zostało ukończone. Sprawdź połączenie z internetem i spróbuj ponownie.</string>
+</resources>
