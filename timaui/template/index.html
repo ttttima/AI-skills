@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1440">
+<title>TimaUi</title>
+<style>
+@font-face { font-family: "Inter"; src: url(fonts/inter.woff2) format("woff2"); font-weight: 100 900; }
+
+/* TOKENS: the only place in this file where colours may be written.
+   Every value is a pure grey (R = G = B) except --accent. `timaui.py lint` enforces it. */
+:root {
+  --accent: #ff4b1f;
+  --bg: #ececec;  --card: #ffffff;  --ink: #111111;
+  --mute: #7a7a7a;  --line: #e2e2e2;  --fill: #f0f0f0;
+  --inv-card: #111111;  --inv-ink: #ffffff;
+  --inv-mute: #9a9a9a;  --inv-line: #333333;  --inv-fill: #262626;
+}
+:root[data-theme="dark"] {
+  --bg: #080808;  --card: #191919;  --ink: #f5f5f5;
+  --mute: #959595;  --line: #303030;  --fill: #262626;
+  --inv-card: #f2f2f2;  --inv-ink: #111111;
+  --inv-mute: #6b6b6b;  --inv-line: #d4d4d4;  --inv-fill: #e0e0e0;
+}
+/* END TOKENS */
+
+* { box-sizing: border-box; margin: 0; }
+html, body { background: var(--bg); overflow: hidden; }
+#stage {
+  width: 1440px; height: 1080px; padding: 40px; display: grid; gap: 14px;
+  grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: repeat(9, minmax(0, 1fr));
+  font: 500 16px/1.25 "Inter", sans-serif; font-variant-numeric: tabular-nums;
+  letter-spacing: -.01em; color: var(--ink); -webkit-font-smoothing: antialiased;
+}
+.card {
+  position: relative; overflow: hidden; border-radius: 26px; padding: 20px;
+  background: var(--card); color: var(--ink); will-change: transform, opacity;
+}
+.inv { --card: var(--inv-card); --ink: var(--inv-ink); --mute: var(--inv-mute); --line: var(--inv-line); --fill: var(--inv-fill); }
+.card svg { display: block; overflow: visible; }
+.abs { position: absolute; }
+.mute { color: var(--mute); }
+.big { font-size: 40px; font-weight: 600; letter-spacing: -.045em; line-height: 1; }
+.row { display: flex; align-items: center; justify-content: space-between; }
+.mid { display: grid; place-items: center; text-align: center; }
+.s { fill: none; stroke: var(--ink); stroke-linecap: round; stroke-linejoin: round; }
+.s.l { stroke: var(--line); } .s.a { stroke: var(--accent); }
+.f { fill: var(--ink); } .f.m { fill: var(--mute); } .f.l { fill: var(--line); } .f.a { fill: var(--accent); } .f.c { fill: var(--card); }
+.bg-ink { background: var(--ink); } .bg-fill { background: var(--fill); } .bg-line { background: var(--line); } .bg-accent { background: var(--accent); }
+.bubble { position: absolute; padding: 9px 15px; border-radius: 19px; font-size: 16px; white-space: nowrap; }
+.chip { flex: none; padding: 11px 18px; border-radius: 99px; background: var(--fill); font-size: 17px; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+"use strict";
+/* ---------- 1. Settings ---------- */
+const LOOP = 24;                       // seconds. Every card period must divide this.
+const LAYOUT = [                       // 12 x 9 mosaic. One letter = one card, always a full rectangle.
+  "A A A B B C C C C D D D",
+  "A A A B B C C C C D D D",
+  "A A A E E C C C C F F G",
+  "H H I E E J J K K F F G",
+  "H H I E E J J K K L L L",
+  "M M M N N N N K K L L L",
+  "M M M O O O P P Q L L L",
+  "M M M O O O P P Q R R S",
+  "T T T T U U U V V R R S",
+];
+
+/* ---------- 2. Time helpers: pure functions of t, nothing remembers the last frame ---------- */
+const TAU = Math.PI * 2;
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const lerp = (a, b, p) => a + (b - a) * p;
+const mod = (a, n) => ((a % n) + n) % n;
+const ease = p => { p = clamp(p); return p * p * p * (p * (6 * p - 15) + 10); };   // starts and ends at rest
+const seg = (t, a, b) => ease((t - a) / (b - a));
+const spring = (t, w = 11, z = .72) => {                                            // 0 -> 1 with a small overshoot
+  if (t <= 0) return 0;
+  const d = w * Math.sqrt(1 - z * z);
+  return 1 - Math.exp(-z * w * t) * (Math.cos(d * t) + (z * w / d) * Math.sin(d * t));
+};
+/* track: glide between keyed values on a loop. keys = [[time, value], ...]; each glide starts at its
+   time and is over `dur` later, so the last value runs back into the first with no seam. */
+function track(t, period, keys, dur = .8) {
+  const u = mod(t, period);
+  let i = keys.length - 1;
+  while (i >= 0 && keys[i][0] > u) i--;
+  const from = keys[mod(i - 1, keys.length)][1];
+  const cur = i < 0 ? keys[keys.length - 1] : keys[i];
+  const prev = i < 0 ? keys[mod(keys.length - 2, keys.length)][1] : from;
+  const since = i < 0 ? u + period - cur[0] : u - cur[0];
+  return lerp(prev, cur[1], ease(since / dur));
+}
+/* which key is active: for text swaps, together with `dip`, which hides the swap */
+const step = (t, period, times) => { const u = mod(t, period); let k = times.length - 1; times.forEach((x, i) => { if (u >= x) k = i; }); return k; };
+const dip = (t, period, times, w = .22) => Math.min(...times.map(x => { const u = mod(t - x + period / 2, period) - period / 2; return ease(Math.abs(u) / w); }));
+/* smooth noise that repeats exactly every LOOP seconds */
+const wave = (t, seed) => (Math.sin(TAU * (3 * t / LOOP) + seed) + .6 * Math.sin(TAU * (7 * t / LOOP) + seed * 2.3) + .35 * Math.sin(TAU * (13 * t / LOOP) + seed * 4.1)) / 1.95;
+const pt = (cx, cy, r, deg) => [cx + r * Math.sin(deg * TAU / 360), cy - r * Math.cos(deg * TAU / 360)];
+const arc = (cx, cy, r, a, b) => { const [x, y] = pt(cx, cy, r, a), [X, Y] = pt(cx, cy, r, b); return `M${x} ${y}A${r} ${r} 0 ${b - a > 180 ? 1 : 0} 1 ${X} ${Y}`; };
+const times = (n, f) => Array.from({ length: n }, (_, i) => f(i)).join("");
+/* set: "text", SVG geometry as attributes, everything else as style */
+const GEO = new Set(["d", "x", "y", "width", "height", "r", "cx", "cy"]);
+const set = (el, o) => { for (const k in o) {
+  if (k === "text") { if (el.textContent !== String(o[k])) el.textContent = o[k]; }
+  else if (GEO.has(k) && el instanceof SVGElement) el.setAttribute(k, o[k]);
+  else el.style[k] = o[k];
+} };
+
+/* ---------- 3. Cards. html = markup, draw(t, $, $$) = the card at time t ----------
+   The accent appears in A, C, L and V only: the one thing in that card that is live right now. */
+const CARDS = {
+  A: { inv: 1, // music player
+    html: `<svg width="290" height="132">${times(29, i => `<rect class="f bar" x="${i * 10}" width="5" rx="2.5"/>`)}</svg>
+      <div style="margin-top:20px;font-size:23px;font-weight:600;letter-spacing:-.03em">Night Shift</div><div class="mute">Tima</div>
+      <div class="abs bg-line" style="left:20px;right:20px;bottom:54px;height:5px;border-radius:9px"><div class="bg-accent p" style="height:5px;border-radius:9px"></div></div>
+      <div class="abs row mute" style="left:20px;right:20px;bottom:20px;font-size:15px"><span class="now"></span><span>3:12</span></div>`,
+    draw(t, $, $$) {
+      $$(".bar").forEach((b, i) => { const h = 10 + 112 * Math.sin(Math.PI * (i + 1) / 30) * (.25 + .75 * Math.abs(wave(t * 2, i * 1.7))); set(b, { height: h, y: 66 - h / 2 }); });
+      const u = mod(t, 24), p = u < 23 ? .3 + .5 * u / 23 : lerp(.8, .3, ease(u - 23)), s = Math.floor(p * 192);
+      set($(".p"), { width: p * 100 + "%" }); set($(".now"), { text: `${s / 60 | 0}:${String(s % 60).padStart(2, "0")}` });
+    } },
+  B: { // world clock; the minute hand is geared 12:1 to the hour hand
+    html: `<svg class="abs" style="left:0;top:0" width="215" height="211" viewBox="0 0 215 211">${times(60, i => { const [x, y] = pt(107, 90, 72, i * 6), [X, Y] = pt(107, 90, i % 5 ? 67 : 62, i * 6); return `<path class="s tick" stroke-width="2" d="M${x} ${y}L${X} ${Y}"/>`; })}
+      <path class="s h" stroke-width="6" d="M107 90V56"/><path class="s m" stroke-width="3.5" d="M107 90V38"/><circle class="f" cx="107" cy="90" r="5"/></svg>
+      <div class="abs mid city" style="left:0;right:0;bottom:14px"></div>`,
+    draw(t, $, $$) {
+      const T = [0, 6, 12, 18], a = track(t, 24, [[0, 304.5], [6, 334.5], [12, 184.5], [18, 124.5]], 1.6), k = step(t, 24, T);
+      $(".h").setAttribute("transform", `rotate(${a} 107 90)`); $(".m").setAttribute("transform", `rotate(${a * 12} 107 90)`);
+      const u = mod(t, 6); $$(".tick").forEach((e, i) => set(e, { opacity: .16 + .84 * clamp(u / 5.4 * 60 - i) * (1 - seg(u, 5.5, 5.98)) }));
+      set($(".city"), { text: ["Warsaw", "Cairo", "Tokyo", "New York"][k], opacity: dip(t, 24, T) });
+    } },
+  C: { // live line chart
+    html: `<div class="row"><span class="mute">Visitors</span><span class="mute">Live</span></div><div class="big n" style="margin-top:8px;font-size:52px"></div>
+      <svg class="abs" style="left:0;bottom:0" width="444" height="190"><defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="var(--ink)" stop-opacity=".16"/><stop offset="1" stop-color="var(--ink)" stop-opacity="0"/></linearGradient></defs>
+      <path class="area" fill="url(#g)"/><path class="s line" stroke-width="3.5"/><circle class="f a halo"/><circle class="f a dot" r="8"/></svg>`,
+    draw(t, $) {
+      const f = s => 92 - 62 * wave(s, 1.2), X = 396, P = []; for (let x = -4; x <= X; x += 4) P.push(`${x} ${f(t - (X - x) / 46).toFixed(2)}`);
+      const d = "M" + P.join("L"), y = f(t), b = mod(t, 2) / 2;
+      set($(".line"), { d }); set($(".area"), { d: d + `L${X} 190L-4 190Z` });
+      $(".dot").setAttribute("cx", X); $(".dot").setAttribute("cy", y); const h = $(".halo"); h.setAttribute("cx", X); h.setAttribute("cy", y); h.setAttribute("r", 8 + 22 * b); h.style.opacity = .35 * (1 - b) * ease(b * 6);
+      set($(".n"), { text: (Math.round((4820 - (y - 92) * 9) / 5) * 5).toLocaleString("en-US") });
+    } },
+  D: { // chat
+    html: `<div class="bubble bg-fill b0" style="left:18px;top:20px;transform-origin:0 100%">Is the new site live?</div>
+      <div class="bubble bg-ink b1" style="right:18px;top:68px;color:var(--card);transform-origin:100% 100%">Live since nine</div>
+      <div class="bubble bg-fill dots" style="left:18px;top:116px;transform-origin:0 100%;display:flex;gap:6px;height:38px;align-items:center">${times(3, () => `<i style="width:8px;height:8px;border-radius:9px;background:var(--mute)"></i>`)}</div>
+      <div class="bubble bg-fill b2" style="left:18px;top:116px;transform-origin:0 100%">Looks sharp</div>
+      <div class="bubble bg-ink b3" style="right:18px;top:158px;color:var(--card);transform-origin:100% 100%">Thank you</div>`,
+    draw(t, $, $$) {
+      const u = mod(t, 12), out = 1 - seg(u, 11, 11.5), pop = (e, a, z = 99) => { const p = spring(u - a) * (1 - seg(u, z, z + .2)); set($(e), { opacity: clamp(p * 1.6) * out, transform: `translateY(${(1 - p) * 16}px) scale(${.7 + .3 * p})` }); };
+      pop(".b0", .4); pop(".b1", 2.2); pop(".dots", 3.6, 5.6); pop(".b2", 5.75); pop(".b3", 7.8);
+      $$(".dots i").forEach((e, i) => set(e, { transform: `translateY(${-4 * Math.max(0, Math.sin(TAU * (u * 1.25 - i * .16)))}px)` }));
+    } },
+  E: { // progress rings
+    html: `<svg class="abs" style="left:0;top:0" width="215" height="215">${[78, 59, 40].map((r, i) => `<circle class="s l" cx="107" cy="106" r="${r}" stroke-width="13"/><path class="s r" stroke-width="13" opacity="${[1, .55, .28][i]}"/>`).join("")}</svg>
+      <div class="abs" style="left:20px;bottom:20px"><div class="big n"></div><div class="mute" style="margin-top:8px">Daily goal</div></div>`,
+    draw(t, $, $$) {
+      const v = [[.42, .68, .91], [.75, .5, .62], [.3, .82, .55]].map((k, i) => track(t, 12, k.map((x, j) => [.3 + j * 4 + i * .15, x]), 1.7));
+      $$(".r").forEach((e, i) => set(e, { d: arc(107, 106, [78, 59, 40][i], 0, v[i] * 359.9) })); set($(".n"), { text: Math.round(v[0] * 100) + "%" });
+    } },
+  F: { inv: "light", // moon phases; stays dark in both themes
+    html: `<svg class="abs" style="left:0;top:0" width="215" height="170"><circle class="f l" cx="107" cy="88" r="56"/><path class="f moon"/></svg><div class="abs mid nm" style="left:0;right:0;bottom:18px"></div>`,
+    draw(t, $) {
+      const p = mod(t / 24 + .1, 1), c = Math.cos(TAU * p), R = 56, wax = p < .5 ? 1 : -1;
+      const m = $(".moon"); m.setAttribute("d", `M0 ${-R}A${R} ${R} 0 0 1 0 ${R}A${Math.abs(c) * R} ${R} 0 0 ${c > 0 ? 0 : 1} 0 ${-R}Z`); m.setAttribute("transform", `translate(107 88) scale(${wax} 1)`);
+      const q = p * 8 + .5, k = Math.floor(q) % 8; set($(".nm"), { text: ["New", "Crescent", "First quarter", "Gibbous", "Full", "Gibbous", "Last quarter", "Crescent"][k], opacity: ease(Math.min(q % 1, 1 - q % 1) * 12) });
+    } },
+  G: { // fader
+    html: `<div class="abs bg-fill" style="inset:16px 16px 48px;border-radius:18px;overflow:hidden"><div class="abs bg-ink v" style="left:0;right:0;bottom:0;border-radius:18px"></div></div><div class="abs mid n" style="left:0;right:0;bottom:16px"></div>`,
+    draw(t, $) { const v = track(t, 8, [[.6, .72], [2.8, .35], [5.2, .9]], 1.1); set($(".v"), { height: v * 100 + "%" }); set($(".n"), { text: Math.round(v * 100) }); } },
+  H: { // rolling counter
+    html: `<div class="mute">Orders</div><div class="abs big" style="left:20px;bottom:20px;font-size:64px;height:64px;display:flex;overflow:hidden">${times(4, () => `<div class="d" style="line-height:64px;width:41px">${times(10, i => `<div>${i}</div>`)}</div>`)}</div>`,
+    draw(t, $, $$) { const V = ["1284", "1307", "1452", "1590"]; $$(".d").forEach((e, i) => set(e, { transform: `translateY(${-64 * track(t, 12, V.map((s, j) => [.5 + j * 3 + (3 - i) * .09, +s[i]]), 1.1)}px)` })); } },
+  I: { // battery
+    html: `<div class="abs" style="inset:16px 16px 48px;display:flex;flex-direction:column-reverse;gap:6px">${times(5, () => `<div class="bg-fill" style="flex:1;border-radius:9px"><div class="bg-ink c" style="height:100%;border-radius:9px"></div></div>`)}</div><div class="abs mid n" style="left:0;right:0;bottom:16px"></div>`,
+    draw(t, $, $$) { const u = mod(t, 8), v = i => seg(u, .4 + i * 1.2, 1.3 + i * 1.2) * (1 - seg(u, 7.2 + (4 - i) * .06, 7.6 + (4 - i) * .06)); let s = 0; $$(".c").forEach((e, i) => { s += v(i); set(e, { opacity: clamp(v(i) * 2), transform: `scale(${.6 + .4 * v(i)})` }); }); set($(".n"), { text: Math.round(s * 20) + "%" }); } },
+  J: { // calendar
+    html: `<div class="row"><b style="font-weight:600">December</b><b class="n" style="font-weight:600"></b></div><svg class="abs" style="left:20px;top:58px" width="175" height="135"><rect class="f sel" width="24" height="24" rx="8"/>${times(35, i => `<circle class="f m day" cx="${12 + i % 7 * 25}" cy="${12 + (i / 7 | 0) * 27}" r="4"/>`)}</svg>`,
+    draw(t, $, $$) {
+      const D = [8, 12, 25, 22, 3], x = track(t, 12, D.map((d, i) => [.4 + i * 2.4, d % 7 * 25]), .75), y = track(t, 12, D.map((d, i) => [.4 + i * 2.4, (d / 7 | 0) * 27]), .75);
+      $(".sel").setAttribute("x", x); $(".sel").setAttribute("y", y);
+      $$(".day").forEach((e, i) => { const near = clamp(1 - Math.hypot(i % 7 * 25 - x, (i / 7 | 0) * 27 - y) / 16); set(e, { opacity: .45 * (1 - near) }); });
+      set($(".n"), { text: Math.round(x / 25) + 7 * Math.round(y / 27) + 1 });
+    } },
+  K: { // to-do list
+    html: `<b style="font-weight:600">Today</b>${["Wireframe", "Photos", "Copy", "Mobile", "Launch"].map((s, i) => `<div class="abs it" style="left:20px;top:${64 + i * 49}px;display:flex;gap:12px;align-items:center;font-size:17px">
+      <svg width="26" height="26"><rect class="s l" x="1.5" y="1.5" width="23" height="23" rx="8" stroke-width="2.5"/><g class="on"><rect class="f" width="26" height="26" rx="9"/><path class="s ck" style="stroke:var(--card)" stroke-width="3" pathLength="1" stroke-dasharray="1 2" d="M7.5 13.5L11.5 17.5L18.5 9.5"/></g></svg>
+      <span style="position:relative">${s}<i class="abs bg-ink st" style="left:-2px;right:-2px;top:11px;height:2px;transform-origin:0 0"></i></span></div>`).join("")}`,
+    draw(t, $, $$) {
+      const u = mod(t, 12), on = $$(".on"), ck = $$(".ck"), st = $$(".st");
+      $$(".it").forEach((e, i) => { const a = .8 + i * 1.8, off = seg(u, 11 + i * .07, 11.4 + i * .07), p = seg(u, a, a + .35) * (1 - off), q = seg(u, a + .15, a + .6) * (1 - off);
+        set(on[i], { opacity: p, transformOrigin: "13px 13px", transform: `scale(${.6 + .4 * p})` }); set(ck[i], { strokeDashoffset: 1 - q }); set(st[i], { transform: `scaleX(${q})` }); set(e, { opacity: 1 - .55 * q }); });
+    } },
+  L: { // route on a map
+    html: `<svg class="abs" style="left:0;top:0" width="330" height="324"><g class="s l" stroke-width="13" style="stroke:var(--fill)"><path d="M-10 70H340M-10 150H340M-10 232H340M58 -10V334M140 -10V334M226 -10V334M300 -10V334"/><path d="M-10 334L340 20" stroke-width="20"/></g>
+      <path class="s l" stroke-width="6" d="${"M28 232H126Q140 232 140 218V164Q140 150 154 150H212Q226 150 226 136V84Q226 70 240 70H272"}"/><path class="s a rt" stroke-width="6" d="${"M28 232H126Q140 232 140 218V164Q140 150 154 150H212Q226 150 226 136V84Q226 70 240 70H272"}"/>
+      <circle class="f" cx="272" cy="70" r="11"/><circle class="f c" cx="272" cy="70" r="4"/><g class="car"><circle class="f c" r="15"/><circle class="f a" r="10"/></g></svg>
+      <div class="abs row bg-ink" style="left:16px;right:16px;bottom:16px;padding:13px 18px;border-radius:16px;color:var(--card)"><span>Arrival</span><span class="n"></span></div>`,
+    draw(t, $) {
+      const u = mod(t, 12), p = ease((u - .5) / 8.5), r = $(".rt"), L = this.len || (this.len = r.getTotalLength()), o = 1 - seg(u, 10.8, 11.3) + seg(u, 11.6, 11.98), q = u > 11.45 ? 0 : p, P = r.getPointAtLength(L * q);
+      r.setAttribute("stroke-dasharray", `${L * q} ${L * 2}`); set(r, { opacity: o }); const c = $(".car"); c.setAttribute("transform", `translate(${P.x} ${P.y}) scale(${.6 + .4 * o})`); c.style.opacity = o;
+      set($(".n"), { text: q > .995 ? "Here" : Math.ceil((1 - q) * 14) + " min", opacity: dip(t, 12, [11.45]) });
+    } },
+  M: { // kanban: three moves return the board to the same shape, so cards must look alike
+    html: `${["To do", "Doing", "Done"].map((s, i) => `<div class="abs mute" style="left:${20 + i * 100}px;top:20px">${s}</div><div class="abs bg-fill" style="left:${16 + i * 100}px;top:52px;width:94px;bottom:16px;border-radius:16px"></div>`).join("")}
+      ${times(5, () => `<div class="abs k" style="left:0;top:0;width:82px;height:62px;border-radius:12px;background:var(--card);padding:13px 11px"><i class="bg-ink" style="display:block;width:46px;height:6px;border-radius:9px"></i><i class="bg-line" style="display:block;width:60px;height:6px;border-radius:9px;margin-top:9px"></i><i class="bg-line" style="display:block;width:34px;height:6px;border-radius:9px;margin-top:7px"></i></div>`)}`,
+    draw(t, $, $$) {
+      const S = [[[0, 1], [2, 3], [4]], [[1], [2, 3, 0], [4]], [[1], [3, 0], [4, 2]], [[1, 4], [3, 0], [2]]], A = [.5, 2.5, 4.5], u = mod(t, 6);
+      const pos = (s, id) => { for (let c = 0; c < 3; c++) { const r = S[s][c].indexOf(id); if (r >= 0) return [22 + c * 100, 58 + r * 70]; } };
+      const k = u < A[0] ? -1 : u < A[1] ? 0 : u < A[2] ? 1 : 2, p = k < 0 ? 0 : ease((u - A[k]) / .95), mv = [0, 2, 4][k];
+      $$(".k").forEach((e, id) => { const a = pos(Math.max(k, 0), id), b = pos(k + 1, id), up = id === mv ? Math.sin(Math.PI * p) : 0;
+        set(e, { zIndex: id === mv ? 2 : 1, transform: `translate(${lerp(a[0], b[0], p)}px,${lerp(a[1], b[1], p) - 10 * up}px) rotate(${4 * up}deg) scale(${1 + .05 * up})` }); });
+    } },
+  N: { // search field
+    html: `<div style="display:flex;align-items:center;gap:16px;height:100%;font-size:25px;letter-spacing:-.025em"><svg width="28" height="28"><circle class="s" cx="12" cy="12" r="9" stroke-width="3"/><path class="s" stroke-width="3" d="M19 19L25 25"/></svg><span style="display:flex;align-items:center"><span class="q" style="white-space:pre"></span><i class="bg-ink caret" style="width:3px;height:30px;margin-left:3px;border-radius:2px"></i></span></div>`,
+    draw(t, $) {
+      const Q = ["bakery near me", "barber open now", "flowers today"], u = mod(t, 4), q = Q[Math.floor(mod(t, 12) / 4)], n = u < 3.2 ? clamp((u - .3) / 1.5) * q.length : (1 - clamp((u - 3.2) / .5)) * q.length, busy = (u > .3 && u < 1.8) || u > 3.2;
+      set($(".q"), { text: q.slice(0, Math.round(n)) }); set($(".caret"), { opacity: busy ? 1 : .5 + .5 * Math.cos(TAU * (u - 1.8)) });
+    } },
+  O: { // week bars
+    html: `<svg class="abs" style="left:0;top:0" width="330" height="211">${times(7, i => `<rect class="f l" x="${22 + i * 42}" width="34" rx="11"/><rect class="f hi" x="${22 + i * 42}" width="34" rx="11"/><text class="f m" x="${39 + i * 42}" y="192" text-anchor="middle" font-size="15">${"MTWTFSS"[i]}</text>`)}</svg>`,
+    draw(t, $, $$) {
+      const S = [[60, 88, 74, 130, 96, 50, 38], [96, 62, 138, 84, 70, 104, 56], [44, 76, 58, 92, 142, 118, 80]], hi = $$(".hi"), lo = $$(".l");
+      hi.forEach((e, i) => { const h = track(t, 12, S.map((s, j) => [.4 + j * 4 + i * .07, s[i]]), 1), o = track(t, 12, S.map((s, j) => [.6 + j * 4, s[i] === Math.max(...s) ? 1 : 0]), .8);
+        for (const r of [e, lo[i]]) { r.setAttribute("height", h); r.setAttribute("y", 166 - h); } e.style.opacity = o; });
+    } },
+  P: { // dial
+    html: `<svg class="abs" style="left:0;top:0" width="215" height="211"><path class="s l" stroke-width="10" d="${arc(107, 112, 72, -135, 135)}"/><path class="s v" stroke-width="10"/><g class="kn"><circle class="f" cx="107" cy="112" r="50"/><path class="s" style="stroke:var(--card)" stroke-width="5" d="M107 74V88"/></g></svg><div class="abs mid n" style="left:0;right:0;bottom:16px"></div>`,
+    draw(t, $) { const v = track(t, 6, [[.3, .7], [2.2, .25], [4.2, .95]], 1.2), a = -135 + 270 * v; set($(".v"), { d: arc(107, 112, 72, -135, a) }); $(".kn").setAttribute("transform", `rotate(${a} 107 112)`); set($(".n"), { text: Math.round(16 + 10 * v) + "°" }); } },
+  Q: { // toggles
+    html: `<div style="display:flex;flex-direction:column;justify-content:space-between;align-items:center;height:100%">${times(3, () => `<div class="bg-line" style="position:relative;width:62px;height:38px;border-radius:99px;overflow:hidden"><div class="abs bg-ink on" style="inset:0"></div><div class="abs kb" style="left:4px;top:4px;width:30px;height:30px;border-radius:99px;background:var(--card)"></div></div>`)}</div>`,
+    draw(t, $, $$) { const on = $$(".on"); $$(".kb").forEach((e, i) => { const p = track(t, [6, 8, 4.8][i], [[.6 + i * .5, 1], [3 + i * .4, 0]], .45); set(e, { transform: `translateX(${24 * p}px)` }); set(on[i], { opacity: p }); }); } },
+  R: { inv: 1, // globe
+    html: `<svg class="abs" style="left:0;top:0" width="215" height="211"><g transform="translate(107 105)"><circle class="s" r="72" stroke-width="2.5"/>${[-46, -24, 0, 24, 46].map(y => `<path class="s" opacity=".4" stroke-width="2" d="M${-Math.sqrt(72 * 72 - y * y)} ${y}H${Math.sqrt(72 * 72 - y * y)}"/>`).join("")}${times(6, () => `<path class="s mer" opacity=".75" stroke-width="2"/>`)}</g></svg>`,
+    draw(t, $, $$) { $$(".mer").forEach((e, i) => { const x = -72 * Math.cos(Math.PI * mod(i / 6 + t / 12, 1)), a = Math.abs(x); set(e, { d: `M0 -72A${a} 72 0 0 ${x > 0 ? 1 : 0} 0 72`, opacity: .75 * clamp((72 - a) / 3) }); }); } },
+  S: { // lift floor indicator
+    html: `<div class="abs" style="left:0;right:0;top:64px;height:72px;overflow:hidden"><div class="fl mid big" style="font-size:60px">${times(8, i => `<div style="height:72px;line-height:72px">${i + 1}</div>`)}</div></div>
+      <svg class="abs" style="left:0;top:0" width="101" height="211"><path class="s up" stroke-width="5" d="M38 46L50.500 34L63 46"/><path class="s dn" stroke-width="5" d="M38 164L50.500 176L63 164"/></svg>`,
+    draw(t, $) { const f = x => track(x, 12, [[.4, 5], [4.4, 2], [8.4, 8]], 2.4), v = f(t), d = (f(t + .02) - f(t - .02)) / .04; set($(".fl"), { transform: `translateY(${-72 * (v - 1)}px)` }); set($(".up"), { opacity: .15 + .85 * clamp(d * 1.5) }); set($(".dn"), { opacity: .15 + .85 * clamp(-d * 1.5) }); } },
+  T: { // marquee
+    html: `<div class="abs mq" style="left:0;top:0;bottom:0;display:flex;align-items:center;width:max-content">${times(3, () => `<div class="set" style="display:flex;gap:10px;padding-right:10px">${["Branding", "Web design", "Shops", "Motion", "Photo"].map(s => `<span class="chip">${s}</span>`).join("")}</div>`)}</div>`,
+    draw(t, $) { const w = this.w || (this.w = $(".set").offsetWidth); set($(".mq"), { transform: `translateX(${-w * mod(t / 12, 1)}px)` }); } },
+  U: { // segmented control
+    html: `<div class="bg-fill" style="position:relative;height:100%;border-radius:18px;display:flex;font-size:17px"><div class="abs bg-ink th" style="left:5px;top:5px;bottom:5px;width:93px;border-radius:14px"></div>${["Day", "Week", "Month"].map(s => `<div class="mid o" style="flex:1;position:relative">${s}<span class="abs mid w" style="inset:0;color:var(--card)">${s}</span></div>`).join("")}</div>`,
+    draw(t, $, $$) { const p = track(t, 8, [[.8, 1], [3.4, 2], [6, 0]], .7); set($(".th"), { transform: `translateX(${p * 98}px)` }); $$(".w").forEach((e, i) => set(e, { opacity: clamp(1 - Math.abs(p - i) * 1.6) })); } },
+  V: { pad: 0, // publish button: press, load, done
+    html: `<div class="mid" style="height:100%"><div class="bt bg-accent" style="position:relative;height:60px;border-radius:99px;color:var(--on-accent)"><div class="abs mid tx" style="inset:0;font-size:20px;font-weight:600">Publish</div>
+      <svg class="abs" style="left:50%;top:0;margin-left:-30px" width="60" height="60"><path class="s sp" style="stroke:var(--on-accent)" stroke-width="4.500" d="${arc(30, 30, 14, 0, 250)}"/><path class="s ok" style="stroke:var(--on-accent)" stroke-width="5" pathLength="1" stroke-dasharray="1 2" d="M20 31L27.500 38L41 23"/></svg></div></div>`,
+    draw(t, $) {
+      const u = mod(t, 6), w = seg(u, .8, 1.35) * (1 - seg(u, 5, 5.55)), ld = seg(u, 1.1, 1.4) * (1 - seg(u, 3, 3.2)), ok = seg(u, 3.2, 3.6), off = 1 - seg(u, 4.9, 5.1), press = seg(u, .5, .7) - seg(u, .75, 1);
+      set($(".bt"), { width: lerp(172, 60, w) + "px", transform: `scale(${1 - .06 * press + .1 * Math.sin(Math.PI * clamp((u - 3.2) / .5)) ** 2})` });
+      set($(".tx"), { opacity: 1 - seg(u, .8, 1) + seg(u, 5.1, 5.4) }); set($(".sp"), { opacity: ld, transformOrigin: "30px 30px", transform: `rotate(${u * 420}deg)` }); set($(".ok"), { strokeDashoffset: 1 - ok, opacity: ok > 0 ? off : 0 });
+    } },
+};
+
+/* ---------- 4. Stage ---------- */
+const query = new URLSearchParams(location.search), root = document.documentElement;
+if (query.get("theme") === "dark") root.dataset.theme = "dark";
+if (query.get("accent") === "none") root.style.setProperty("--accent", "var(--ink)");
+else if (/^[0-9a-f]{6}$/i.test(query.get("accent") || "")) root.style.setProperty("--accent", "#" + query.get("accent"));
+
+const stage = document.getElementById("stage");
+stage.style.gridTemplateAreas = LAYOUT.map(r => `"${r}"`).join(" ");
+const ids = [...new Set(LAYOUT.join(" ").split(/\s+/))];
+const live = ids.map(id => {
+  const c = CARDS[id], el = document.createElement("div"), cells = [];
+  LAYOUT.forEach((r, y) => r.split(/\s+/).forEach((k, x) => k === id && cells.push([x, y])));
+  el.className = "card" + (c.inv === 1 || (c.inv === "light" && !root.dataset.theme) ? " inv" : ""); el.dataset.id = id; el.style.gridArea = id; if (c.pad === 0) el.style.padding = 0;
+  el.innerHTML = c.html; stage.append(el);
+  const m = {}, one = q => m[q] || (m[q] = el.querySelector(q)), all = q => m["*" + q] || (m["*" + q] = [...el.querySelectorAll(q)]);
+  const cx = cells.reduce((s, p) => s + p[0], 0) / cells.length - 5.5, cy = cells.reduce((s, p) => s + p[1], 0) / cells.length - 4;
+  return { c, el, one, all, delay: .1 + Math.hypot(cx, cy) * .1 };
+});
+
+/* text on the accent is black or white, whichever reads better */
+{ const probe = document.createElement("i"); probe.style.color = "var(--accent)"; stage.append(probe);
+  const [r, g, b] = getComputedStyle(probe).color.match(/[\d.]+/g).map(v => { v /= 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); probe.remove();
+  const Y = .2126 * r + .7152 * g + .0722 * b, dark = root.dataset.theme === "dark";
+  const black = (Y + .05) / .055 > 1.05 / (Y + .05);
+  root.style.setProperty("--on-accent", black === dark ? "var(--card)" : "var(--ink)"); }
+
+function draw(t, intro = true) {
+  for (const { c, el, one, all, delay } of live) {
+    c.draw(t, one, all);
+    const p = intro ? spring(t - delay, 9, .8) : 1;
+    set(el, p > .9999 && p < 1.0001 ? { opacity: 1, transform: "none" } : { opacity: clamp(p * 1.8), transform: `translateY(${(1 - p) * 46}px) scale(${.86 + .14 * p})` });
+  }
+}
+window.timaui = { LOOP, draw, ready: document.fonts.load('500 16px "Inter"').then(() => document.fonts.ready) };
+
+/* opened by hand: play in real time. The renderer passes ?still and calls draw(t) itself. */
+timaui.ready.then(() => {
+  if (query.has("still")) return draw(0);
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return draw(6, false);
+  const t0 = performance.now(); (function tick(n) { draw(Math.max(0, n - t0) / 1000); requestAnimationFrame(tick); })(t0);
+});
+</script>
+</body>
+</html>
