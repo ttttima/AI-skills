@@ -10,7 +10,7 @@ def worker(w, a):
     N = round(a.fps * a.seconds); rng = range(w * N // a.workers, (w + 1) * N // a.workers)
     html = 'file://' + os.path.abspath('index.html')
     with sync_playwright() as p:
-        kw = dict(args=['--force-color-profile=srgb', '--font-render-hinting=none'])
+        kw = dict(args=['--force-color-profile=srgb', '--font-render-hinting=none', '--disable-lcd-text'])
         if a.chrome: kw['executable_path'] = a.chrome
         b = p.chromium.launch(**kw)
         pg = b.new_page(viewport={'width': 1024, 'height': 768}, device_scale_factor=2.8125)

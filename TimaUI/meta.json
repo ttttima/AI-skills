@@ -1,7 +1,7 @@
 {
   "id": "timaui",
   "kind": "motion-video",
-  "title": "Bento UI motion grid: a locked-off grid of 24 polished UI cards on a light background where every card animates continuously and independently with spring easing, rolling digits and crossfades, staggered spring intro, rendered at 120 fps with a 60 fps cut for X",
+  "title": "Bento UI motion grid: a locked-off grid of 24 polished UI cards in two grey ramps plus one contrast colour, on a light or dark background, where every card animates continuously and independently with spring easing, rolling digits and crossfades, staggered spring intro, rendered at 120 fps with a 60 fps cut for X",
   "video_type": [
     "ui-tour"
   ],
@@ -9,7 +9,7 @@
     "bento-cards",
     "ui-mockup",
     "clean-minimal",
-    "light-airy",
+    "monochrome-plus-one",
     "grotesk-led"
   ],
   "mood": [
@@ -19,15 +19,28 @@
     "technical"
   ],
   "palette": {
-    "bg": "#F7F7F5",
-    "tray": "#EEEEEA",
-    "card": "#FFFFFF",
-    "dark": "#0F0F12",
-    "ink": "#141416",
-    "muted": "#8B8B87",
-    "accent": "#2F5BFF",
-    "accent2": "#6E8BFF",
-    "tint": "#EEF2FF"
+    "rule": "two fixed grey ramps plus one contrast colour per app, used only within 10 HSL lightness points of itself",
+    "light_ramp": {
+      "charcoal-light": "#595959",
+      "grey": "#7F7F7F",
+      "silver": "#A5A5A5",
+      "silver-2": "#CCCCCC",
+      "white-smoke": "#F2F2F2"
+    },
+    "dark_ramp": {
+      "onyx": "#131316",
+      "shadow-grey": "#1C1C21",
+      "shadow-grey-2": "#26262C",
+      "graphite": "#2F3037",
+      "gunmetal": "#393A41",
+      "charcoal": "#4B4C52",
+      "charcoal-2": "#5B5C62",
+      "dim-grey": "#6A6B70"
+    },
+    "contrast": {
+      "default": "#2F5BFF",
+      "range": "lightness -10 to +10, same hue and saturation"
+    }
   },
   "fonts": {
     "ui": {
@@ -44,7 +57,8 @@
     "staggered spring intro keyed by card x/y",
     "Playwright capture at 2.8125x then Lanczos downscale to 1440x1080",
     "parallel frame workers, 120 fps master and 60 fps cut from the same frames",
-    "per-card frame-diff spike detector for smoothness QA"
+    "per-card frame-diff spike detector for smoothness QA",
+    "palette tokens and surface roles with a checker that rejects any colour outside the palette"
   ],
   "stack": {
     "original": [
